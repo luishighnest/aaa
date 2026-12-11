@@ -1,3 +1,4 @@
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { StatusBar } from '@capacitor/status-bar';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
@@ -48,9 +49,17 @@ if (document.pictureInPictureEnabled) $('btnPip').hidden = false;
 async function fetchPlaylist(pl, force) {
   const key = 'pl:' + pl.id;
   try {
-    const res = await fetch(pl.url, { cache: 'no-store' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const text = await res.text();
+    let text;
+    if (Capacitor.isNativePlatform()) {
+      // richiesta nativa: nessun blocco CORS per le liste
+      const res = await CapacitorHttp.get({ url: pl.url, responseType: 'text', headers: { 'Cache-Control': 'no-cache' } });
+      if (res.status >= 400) throw new Error('HTTP ' + res.status);
+      text = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+    } else {
+      const res = await fetch(pl.url, { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      text = await res.text();
+    }
     if (!text.includes('#EXTM3U') && !text.includes('#EXTINF')) throw new Error('Formato non valido');
     store.set(key, text);
     return { text, cached: false };
@@ -158,11 +167,23 @@ $('btnRefresh').addEventListener('click', () => loadAll(true));
 
 /* ---------------- player ---------------- */
 const player = new Player(video, {
-  onError: (msg) => { $('spinner').hidden = true; showError(msg); },
+  onError: (msg, detail) => { $('spinner').hidden = true; showError(msg, detail); },
   onQualities: (list) => buildQualityMenu(list)
 });
 
-function showError(msg) { const e = $('errorBox'); e.textContent = msg; e.hidden = false; }
+function showError(msg, detail) {
+  const e = $('errorBox');
+  e.textContent = '';
+  const b = document.createElement('b');
+  b.textContent = msg;
+  e.appendChild(b);
+  if (detail) {
+    const p = document.createElement('pre');
+    p.textContent = detail;
+    e.appendChild(p);
+  }
+  e.hidden = false;
+}
 
 function playChannel(ch) {
   currentId = ch.id;

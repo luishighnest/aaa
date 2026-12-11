@@ -1,50 +1,83 @@
 import Hls from 'hls.js';
 import * as dashNs from 'dashjs';
 
-const MediaPlayer = dashNs.MediaPlayer || (dashNs.default && dashNs.default.MediaPlayer);
+const dash = dashNs.MediaPlayer ? dashNs : (dashNs.default || dashNs);
+const MediaPlayer = dash.MediaPlayer;
 
-function hexToB64Url(hex) {
-  const bytes = hex.match(/.{1,2}/g).map(h => parseInt(h, 16));
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+/* ---------- ClearKey: normalizzazione chiavi ---------- */
+function toB64Url(s) {
+  s = String(s).trim();
+  const plain = s.replace(/-/g, '');
+  if (/^[0-9a-fA-F]{32}$/.test(plain)) {
+    const bytes = plain.match(/.{2}/g).map((h) => parseInt(h, 16));
+    s = btoa(String.fromCharCode(...bytes));
+  }
+  return s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-// Converte la license_key di KODIPROP in protectionData per dash.js
-function buildProtection(drm) {
+// Restituisce { protData, count } oppure null
+export function buildProtection(drm) {
   if (!drm || !drm.key) return null;
   const type = (drm.type || '').toLowerCase();
-  if (type.includes('clearkey')) {
-    const clearkeys = {};
-    const k = drm.key.trim();
-    if (k.startsWith('{')) {
-      try {
-        const j = JSON.parse(k);
-        (j.keys || []).forEach(x => { clearkeys[x.kid] = x.k; });
-      } catch { return null; }
-    } else {
-      k.split(',').forEach(pair => {
-        const [kid, key] = pair.split(':');
-        if (kid && key) clearkeys[hexToB64Url(kid.replace(/-/g, ''))] = hexToB64Url(key);
-      });
-    }
-    return Object.keys(clearkeys).length ? { 'org.w3.clearkey': { clearkeys } } : null;
+  const key = drm.key.trim();
+
+  if (type.includes('widevine')) {
+    return { protData: { 'com.widevine.alpha': { serverURL: key } }, count: 0 };
   }
-  if (type.includes('widevine')) return { 'com.widevine.alpha': { serverURL: drm.key } };
-  return null;
+  if (type.includes('playready')) {
+    return { protData: { 'com.microsoft.playready': { serverURL: key } }, count: 0 };
+  }
+
+  // ClearKey (anche quando il tipo non è dichiarato ma la chiave ha il formato kid:key)
+  const looksClear = type.includes('clearkey') || type === '' || /^[^:\s]+:[^:\s]+/.test(key) || key.startsWith('{');
+  if (!looksClear) return null;
+
+  if (/^https?:\/\//i.test(key)) {
+    return { protData: { 'org.w3.clearkey': { serverURL: key } }, count: 0 };
+  }
+
+  const clearkeys = {};
+  if (key.startsWith('{')) {
+    try {
+      const j = JSON.parse(key);
+      (j.keys || []).forEach((x) => { if (x.kid && x.k) clearkeys[toB64Url(x.kid)] = toB64Url(x.k); });
+    } catch { return null; }
+  } else {
+    key.split(',').forEach((pair) => {
+      const i = pair.indexOf(':');
+      if (i > 0) {
+        const kid = pair.slice(0, i);
+        const k = pair.slice(i + 1);
+        if (kid && k) clearkeys[toB64Url(kid)] = toB64Url(k);
+      }
+    });
+  }
+  const count = Object.keys(clearkeys).length;
+  return count ? { protData: { 'org.w3.clearkey': { clearkeys } }, count } : null;
 }
+
+function hostOf(url) { try { return new URL(url).host; } catch { return url.slice(0, 40); } }
 
 export class Player {
   constructor(video, hooks = {}) {
     this.video = video;
-    this.hooks = hooks; // { onError, onQualities, onLoading }
+    this.hooks = hooks; // { onError(msg, detail), onQualities(list) }
     this.hls = null;
     this.dash = null;
     this.kind = null;
     this.qualities = [];
   }
 
+  _fail(msg, extra) {
+    const ch = this.channel || {};
+    const drm = ch.drm ? `${ch.drm.type || '(tipo non indicato)'} · chiave: ${ch.drm.key ? 'sì' : 'no'}` : 'nessuno';
+    const detail = [`Canale: ${ch.name || '-'}`, `Host: ${hostOf(ch.url || '')}`, `Tipo: ${this.kind || '-'}`, `DRM: ${drm}`, extra ? `Dettaglio: ${extra}` : null].filter(Boolean).join('\n');
+    this.hooks.onError && this.hooks.onError(msg, detail);
+  }
+
   destroy() {
     if (this.hls) { this.hls.destroy(); this.hls = null; }
-    if (this.dash) { this.dash.reset(); this.dash = null; }
+    if (this.dash) { try { this.dash.destroy ? this.dash.destroy() : this.dash.reset(); } catch { /* ignora */ } this.dash = null; }
     this.video.removeAttribute('src');
     this.video.load();
     this.qualities = [];
@@ -54,7 +87,7 @@ export class Player {
   load(ch) {
     this.destroy();
     this.channel = ch;
-    const isDash = /\.mpd(\?|$|#)/i.test(ch.url) || !!ch.drm;
+    const isDash = /\.mpd(\?|$|#|\/)/i.test(ch.url) || /manifest_type=mpd|format=mpd/i.test(ch.url) || !!ch.drm;
     if (isDash) this._loadDash(ch);
     else this._loadHls(ch, true);
   }
@@ -83,10 +116,9 @@ export class Player {
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (!data.fatal) return;
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR && allowDashFallback) {
-          this._loadDash(ch); return;
-        }
-        this.hooks.onError && this.hooks.onError('Impossibile riprodurre questo canale.');
+        if (data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR && allowDashFallback) { this._loadDash(ch); return; }
+        const code = data.response && data.response.code;
+        this._fail('Impossibile riprodurre questo canale.', `${data.details}${code ? ' (HTTP ' + code + ')' : ''}`);
       });
       hls.loadSource(ch.url);
       hls.attachMedia(this.video);
@@ -95,19 +127,26 @@ export class Player {
       this.video.src = ch.url;
       this.video.play().catch(() => {});
     } else {
-      this.hooks.onError && this.hooks.onError('Formato non supportato.');
+      this._fail('Formato non supportato.');
     }
   }
 
   _loadDash(ch) {
     if (this.hls) { this.hls.destroy(); this.hls = null; }
-    if (!MediaPlayer) { this.hooks.onError && this.hooks.onError('dash.js non disponibile.'); return; }
+    if (!MediaPlayer) { this._fail('dash.js non disponibile.'); return; }
     this.kind = 'dash';
     const headers = ch.headers || {};
     const player = MediaPlayer().create();
     this.dash = player;
 
-    player.updateSettings({ streaming: { buffer: { fastSwitchEnabled: true }, retryAttempts: { MPD: 3 } } });
+    player.updateSettings({
+      debug: { logLevel: 1 },
+      streaming: {
+        buffer: { fastSwitchEnabled: true },
+        retryAttempts: { MPD: 2 },
+        protection: { keepProtectionMediaKeys: false }
+      }
+    });
 
     if (Object.keys(headers).length) {
       player.extend('RequestModifier', () => ({
@@ -120,7 +159,14 @@ export class Player {
     }
 
     const prot = buildProtection(ch.drm);
-    if (prot) player.setProtectionData(prot);
+    if (ch.drm && !prot) {
+      this._fail('Chiave DRM non riconosciuta.', `license_key: ${String(ch.drm.key || '').slice(0, 60)}`);
+      return;
+    }
+
+    // ordine consigliato: initialize senza sorgente, protezione, poi attachSource
+    player.initialize(this.video, null, true);
+    if (prot) player.setProtectionData(prot.protData);
 
     player.on('streamInitialized', () => {
       const list = player.getBitrateInfoListFor('video') || [];
@@ -128,10 +174,12 @@ export class Player {
       this.hooks.onQualities && this.hooks.onQualities(this.qualities, -1);
     });
     player.on('error', (e) => {
-      const code = e && e.error && e.error.code;
-      this.hooks.onError && this.hooks.onError(`Errore DASH${code ? ' (' + code + ')' : ''}: impossibile riprodurre.`);
+      const err = (e && e.error) || {};
+      const msg = typeof err === 'string' ? err : (err.message || '');
+      this._fail('Impossibile riprodurre questo canale (DASH).', `${err.code ? 'codice ' + err.code + ' · ' : ''}${msg}`.slice(0, 200));
     });
-    player.initialize(this.video, ch.url, true);
+
+    player.attachSource(ch.url);
   }
 
   setQuality(index) {

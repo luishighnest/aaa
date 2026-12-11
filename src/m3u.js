@@ -55,6 +55,11 @@ export function parseM3U(text, source) {
       cur.drm = cur.drm || {};
       if (k.endsWith('license_type')) cur.drm.type = v.toLowerCase();
       else if (k.endsWith('license_key')) cur.drm.key = v;
+      else if (k.endsWith('drm_legacy')) {
+        // formato "org.w3.clearkey|kid:key"
+        const p = v.indexOf('|');
+        if (p > 0) { cur.drm.type = v.slice(0, p).toLowerCase(); cur.drm.key = v.slice(p + 1); }
+      }
       continue;
     }
     if (line.startsWith('#EXTVLCOPT:')) {
@@ -76,6 +81,12 @@ export function parseM3U(text, source) {
     // riga URL
     const { url, headers } = splitPipeHeaders(line);
     Object.assign(cur.headers, headers);
+    // stile "url|drmScheme=clearkey&drmLicense=kid:key"
+    const lk = Object.keys(cur.headers).find((k) => k.toLowerCase() === 'drmlicense');
+    const sk = Object.keys(cur.headers).find((k) => k.toLowerCase() === 'drmscheme');
+    if (lk) { cur.drm = cur.drm || {}; cur.drm.key = cur.headers[lk]; delete cur.headers[lk]; }
+    if (sk) { cur.drm = cur.drm || {}; cur.drm.type = String(cur.headers[sk]).toLowerCase(); delete cur.headers[sk]; }
+    if (cur.drm && !cur.drm.key) cur.drm = null;
     out.push({
       id: `${source.id}-${uid++}`,
       source: source.id,

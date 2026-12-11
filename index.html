@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#1c1c1e" />
+  <title>StamPlayer IPTV</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <section class="stage" id="stage">
+      <div class="title-bar" id="titleBar"><span id="nowTitle">Seleziona un canale</span></div>
+
+      <div class="video-wrap" id="videoWrap">
+        <video id="video" playsinline webkit-playsinline preload="auto"></video>
+        <div class="overlay center" id="spinner" hidden><div class="spin"></div></div>
+        <div class="overlay center msg" id="errorBox" hidden></div>
+        <div class="seek-hint left" id="hintL" hidden>-10s</div>
+        <div class="seek-hint right" id="hintR" hidden>+10s</div>
+
+        <div class="controls" id="controls">
+          <div class="progress" id="progress">
+            <div class="bar"><div class="fill" id="fill"></div><div class="knob" id="knob"></div></div>
+          </div>
+          <div class="row">
+            <button class="ib" id="btnPlay" aria-label="Play/Pausa"></button>
+            <button class="ib" id="btnMute" aria-label="Volume"></button>
+            <button class="live" id="btnLive"><svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg><span id="liveText">In Diretta</span></button>
+            <span class="offset" id="offset">-0:00</span>
+            <span class="spacer"></span>
+            <button class="ib" id="btnSettings" aria-label="Impostazioni"></button>
+            <button class="ib" id="btnPip" aria-label="Picture in picture" hidden></button>
+            <button class="ib" id="btnList" aria-label="Lista canali"></button>
+            <button class="ib" id="btnFull" aria-label="Schermo intero"></button>
+          </div>
+        </div>
+
+        <div class="panel" id="settingsPanel" hidden>
+          <div class="panel-title">Qualità</div>
+          <div id="qualityList"></div>
+          <div class="panel-title">Formato video</div>
+          <div id="fitList"></div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 32 32" width="30" height="30"><rect width="32" height="32" rx="4" fill="#1a6bff"/><path d="M11 9v14l11-7z" fill="#fff"/></svg>
+        <span class="brand-name">StamPlayer IPTV</span>
+        <button class="ib sm" id="btnRefresh" aria-label="Aggiorna liste"></button>
+        <button class="ib sm" id="btnHide" aria-label="Nascondi lista"></button>
+      </div>
+      <div class="select-wrap"><select id="groupSelect"></select></div>
+      <div class="search"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="none" stroke="currentColor" stroke-width="2" d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4-4"/></svg><input id="search" type="search" placeholder="Cerca canali..." autocomplete="off" /></div>
+      <div class="list" id="list"></div>
+      <div class="status" id="status"></div>
+    </aside>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

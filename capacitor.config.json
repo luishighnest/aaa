@@ -1,0 +1,22 @@
+{
+  "appId": "com.stamplayer.iptv",
+  "appName": "StamPlayer IPTV",
+  "webDir": "dist",
+  "backgroundColor": "#000000",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#1c1c1e"
+    }
+  }
+}

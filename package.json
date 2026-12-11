@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "android": "vite build && npx cap sync android && npx cap open android"
+    "patch": "node native/patch-android.mjs",
+    "android": "vite build && npx cap sync android && node native/patch-android.mjs && npx cap open android"
   },
   "dependencies": {
     "@capacitor/android": "^6.1.2",

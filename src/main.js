@@ -1,4 +1,4 @@
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { StatusBar } from '@capacitor/status-bar';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
@@ -28,6 +28,12 @@ const store = {
   get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage pieno */ } }
 };
+
+// Su Android i canali si riproducono con ExoPlayer nativo (niente CORS, ClearKey e header gestiti dal sistema).
+// Nel browser (sviluppo) resta il player web con hls.js / dash.js.
+const NativePlayer = registerPlugin('NativePlayer');
+let nativeOK = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('NativePlayer');
+if (nativeOK) document.body.classList.add('native');
 
 let channels = [];
 let currentGroup = store.get('group', 'all');
@@ -185,7 +191,7 @@ function showError(msg, detail) {
   e.hidden = false;
 }
 
-function playChannel(ch) {
+async function playChannel(ch) {
   currentId = ch.id;
   // gli id non sono stabili tra un avvio e l'altro: si ricorda nome + lista
   store.set('lastName', ch.name);
@@ -196,6 +202,24 @@ function playChannel(ch) {
   document.querySelectorAll('.ch.on').forEach((n) => n.classList.remove('on'));
   const row = document.querySelector(`.ch[data-id="${CSS.escape(ch.id)}"]`);
   if (row) row.classList.add('on');
+  if (nativeOK) {
+    $('spinner').hidden = true;
+    try {
+      await NativePlayer.play({
+        url: ch.url,
+        title: ch.name,
+        headers: ch.headers || {},
+        drmType: (ch.drm && ch.drm.type) || '',
+        drmKey: (ch.drm && ch.drm.key) || ''
+      });
+      return;
+    } catch (err) {
+      // plugin non disponibile: ripiega sul player web
+      nativeOK = false;
+      document.body.classList.remove('native');
+      $('spinner').hidden = false;
+    }
+  }
   buildQualityMenu([]);
   player.load(ch);
   if (document.body.classList.contains('full')) document.body.classList.remove('list-open');

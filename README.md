@@ -1,25 +1,22 @@
 # StamPlayer IPTV – Android
 
-App Capacitor (Vite + hls.js + dash.js) con le liste IPTV integrate in `src/playlists.js`.
+App Capacitor (Vite) con le liste IPTV in `src/playlists.js`.
+Su Android i canali (HLS, DASH/MPD, ClearKey, Widevine) si riproducono con **ExoPlayer nativo**
+(`native/`), nel browser di sviluppo con hls.js / dash.js.
 
-## Compilare l'APK (sul tuo PC)
+## Build con GitHub Actions (consigliato)
+Carica tutto il progetto su un repository GitHub (compresa la cartella `.github` e la cartella `native`).
+La build parte da sola: l'APK è in Actions > ultima esecuzione > Artifacts.
 
-Requisiti: Node.js 18+, Android Studio (con SDK Android).
+## Build in locale
+Requisiti: Node.js 18+, Android Studio.
 
 ```
 npm install
-npx cap add android
-npm run android      # build + sync + apre Android Studio
+npx cap add android      # solo la prima volta
+npm run android          # build web + sync + patch player nativo + apre Android Studio
 ```
-
-In Android Studio: Build > Build Bundle(s) / APK(s) > Build APK(s).
-Oppure da terminale: `cd android && gradlew assembleDebug`
-(APK in `android/app/build/outputs/apk/debug/`).
+Poi in Android Studio: Build > Build APK(s).
 
 ## Aggiungere/cambiare liste
-Modifica `src/playlists.js` e rifai `npm run android`.
-
-## Note
-- `CapacitorHttp` è attivo: fetch/XHR passano dal layer nativo, quindi niente blocchi CORS su liste e segmenti.
-- HLS (.m3u8) con hls.js, DASH (.mpd) con dash.js; ClearKey/Widevine da tag `#KODIPROP`.
-- Header personalizzati (`#EXTVLCOPT`, `#EXTHTTP`, `url|Header=valore`) sono applicati alle richieste.
+Modifica `src/playlists.js` e rifai la build.

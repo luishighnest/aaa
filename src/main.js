@@ -31,6 +31,7 @@ const store = {
 
 // Su Android i canali si riproducono con ExoPlayer nativo (niente CORS, ClearKey e header gestiti dal sistema).
 // Nel browser (sviluppo) resta il player web con hls.js / dash.js.
+const BUILD = 'build-v5';
 const NativePlayer = registerPlugin('NativePlayer');
 let nativeOK = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('NativePlayer');
 if (nativeOK) document.body.classList.add('native');
@@ -100,7 +101,9 @@ async function loadAll(force) {
   });
   channels = all;
   loadedAt = Date.now();
-  $('status').textContent = notes.join(' · ') + ' · Player: ' + (nativeOK ? 'ExoPlayer' : 'web');
+  const warn = Capacitor.isNativePlatform() && !nativeOK ? '⚠ PLAYER NATIVO NON ATTIVO (APK vecchio o build senza ExoPlayer) · ' : '';
+  $('status').textContent = warn + notes.join(' · ') + ' · ' + BUILD + ' · Player: ' + (nativeOK ? 'ExoPlayer' : 'web');
+  if (warn) $('status').style.color = '#ff8aa5';
   $('btnRefresh').firstElementChild.style.animation = '';
   buildGroups();
   renderList();
@@ -241,6 +244,8 @@ async function playChannel(ch) {
       nativeOK = false;
       document.body.classList.remove('native');
       $('spinner').hidden = false;
+      $('status').textContent = '⚠ Player nativo non disponibile: ' + ((err && err.message) || err);
+      $('status').style.color = '#ff8aa5';
     }
   }
   buildQualityMenu([]);

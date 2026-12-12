@@ -3,7 +3,7 @@ import { App } from '@capacitor/app';
 import { StatusBar } from '@capacitor/status-bar';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
 import { PLAYLISTS } from './playlists.js';
-import { parseM3U } from './m3u.js';
+import { parsePlaylist } from './m3u.js';
 import { Player } from './player.js';
 
 const $ = (id) => document.getElementById(id);
@@ -34,6 +34,12 @@ const store = {
 const NativePlayer = registerPlugin('NativePlayer');
 let nativeOK = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('NativePlayer');
 if (nativeOK) document.body.classList.add('native');
+
+let loadedAt = 0;
+const fmtTime = (s) => {
+  const d = new Date(s);
+  return isNaN(d) ? '' : d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+};
 
 let channels = [];
 let currentGroup = store.get('group', 'all');
@@ -66,7 +72,7 @@ async function fetchPlaylist(pl, force) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       text = await res.text();
     }
-    if (!text.includes('#EXTM3U') && !text.includes('#EXTINF')) throw new Error('Formato non valido');
+    if (!/^[[{]/.test(text.replace(/^﻿/, '').trim()) && !text.includes('#EXTM3U') && !text.includes('#EXTINF')) throw new Error('Formato non valido');
     store.set(key, text);
     return { text, cached: false };
   } catch (err) {
@@ -85,7 +91,7 @@ async function loadAll(force) {
   results.forEach((r, i) => {
     const pl = PLAYLISTS[i];
     if (r.status === 'fulfilled') {
-      const items = parseM3U(r.value.text, pl);
+      const items = parsePlaylist(r.value.text, pl);
       all.push(...items);
       notes.push(`${pl.name}: ${items.length}${r.value.cached ? ' (offline)' : ''}`);
     } else {
@@ -93,7 +99,8 @@ async function loadAll(force) {
     }
   });
   channels = all;
-  $('status').textContent = notes.join(' · ');
+  loadedAt = Date.now();
+  $('status').textContent = notes.join(' · ') + ' · Player: ' + (nativeOK ? 'ExoPlayer' : 'web');
   $('btnRefresh').firstElementChild.style.animation = '';
   buildGroups();
   renderList();
@@ -156,6 +163,13 @@ function renderList() {
     nm.className = 'nm';
     nm.textContent = c.name;
     b.append(lg, nm);
+    const tm = c.start ? fmtTime(c.start) : '';
+    if (tm) {
+      const t = document.createElement('span');
+      t.className = 'tm';
+      t.textContent = tm;
+      b.appendChild(t);
+    }
     frag.appendChild(b);
   });
   box.appendChild(frag);
@@ -165,8 +179,17 @@ $('list').addEventListener('click', (e) => {
   const b = e.target.closest('.ch');
   if (!b) return;
   const ch = channels.find((c) => c.id === b.dataset.id);
-  if (ch) playChannel(ch);
+  if (ch) openChannel(ch);
 });
+
+// I link degli eventi (token) scadono: se le liste sono vecchie le riscarica prima di aprire il canale.
+async function openChannel(ch) {
+  if (Date.now() - loadedAt > 4 * 60 * 1000) {
+    await loadAll(true);
+    ch = channels.find((c) => c.source === ch.source && c.name === ch.name && c.group === ch.group) || ch;
+  }
+  playChannel(ch);
+}
 $('groupSelect').addEventListener('change', (e) => { currentGroup = e.target.value; store.set('group', currentGroup); renderList(); });
 $('search').addEventListener('input', (e) => { query = e.target.value; renderList(); });
 $('btnRefresh').addEventListener('click', () => loadAll(true));

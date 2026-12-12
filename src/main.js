@@ -1,4 +1,5 @@
-import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { NativeVideo, NativePlayer } from './nativeVideo.js';
 import { App } from '@capacitor/app';
 import { StatusBar } from '@capacitor/status-bar';
 import { ScreenOrientation } from '@capacitor/screen-orientation';
@@ -22,7 +23,7 @@ const ICON = {
   hide: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M14 9l3 3-3 3"/>')
 };
 
-const video = $('video');
+const webVideo = $('video');
 const stage = $('stage');
 const store = {
   get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -31,10 +32,14 @@ const store = {
 
 // Su Android i canali si riproducono con ExoPlayer nativo (niente CORS, ClearKey e header gestiti dal sistema).
 // Nel browser (sviluppo) resta il player web con hls.js / dash.js.
-const BUILD = 'build-v5';
-const NativePlayer = registerPlugin('NativePlayer');
-let nativeOK = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('NativePlayer');
-if (nativeOK) document.body.classList.add('native');
+const BUILD = 'build-v6';
+const nativeOK = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('NativePlayer');
+// In modalità nativa "video" è un oggetto che comanda ExoPlayer (che disegna dietro la pagina), altrimenti il <video> web.
+const video = nativeOK ? new NativeVideo() : webVideo;
+if (nativeOK) {
+  document.documentElement.classList.add('native');
+  document.body.classList.add('native');
+}
 
 let loadedAt = 0;
 const fmtTime = (s) => {
@@ -56,7 +61,7 @@ $('btnFull').innerHTML = ICON.full;
 $('btnPip').innerHTML = ICON.pip;
 $('btnPlay').innerHTML = ICON.play;
 $('btnMute').innerHTML = ICON.vol;
-if (document.pictureInPictureEnabled) $('btnPip').hidden = false;
+if (!nativeOK && document.pictureInPictureEnabled) $('btnPip').hidden = false;
 
 /* ---------------- liste ---------------- */
 async function fetchPlaylist(pl, force) {
@@ -198,10 +203,29 @@ $('search').addEventListener('input', (e) => { query = e.target.value; renderLis
 $('btnRefresh').addEventListener('click', () => loadAll(true));
 
 /* ---------------- player ---------------- */
-const player = new Player(video, {
+const player = new Player(webVideo, {
   onError: (msg, detail) => { $('spinner').hidden = true; showError(msg, detail); },
   onQualities: (list) => buildQualityMenu(list)
 });
+
+/* ---- video nativo: posizione del rettangolo + eventi ---- */
+let lastRect = '';
+function syncRect(force) {
+  if (!nativeOK) return;
+  const r = $('videoWrap').getBoundingClientRect();
+  const key = [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(',');
+  if (!force && key === lastRect) return;
+  lastRect = key;
+  NativePlayer.setRect({ x: r.left, y: r.top, w: r.width, h: r.height });
+}
+if (nativeOK) {
+  window.addEventListener('resize', () => syncRect(true));
+  window.addEventListener('orientationchange', () => setTimeout(() => syncRect(true), 300));
+  if (window.ResizeObserver) new ResizeObserver(() => syncRect(true)).observe($('videoWrap'));
+  setInterval(() => syncRect(false), 700);
+  NativePlayer.addListener('tracks', (e) => buildQualityMenu((e && e.qualities) || []));
+  NativePlayer.addListener('error', (e) => { $('spinner').hidden = true; showError((e && e.message) || 'Errore di riproduzione.', e && e.detail); });
+}
 
 function showError(msg, detail) {
   const e = $('errorBox');
@@ -228,28 +252,24 @@ async function playChannel(ch) {
   document.querySelectorAll('.ch.on').forEach((n) => n.classList.remove('on'));
   const row = document.querySelector(`.ch[data-id="${CSS.escape(ch.id)}"]`);
   if (row) row.classList.add('on');
+  buildQualityMenu([]);
   if (nativeOK) {
-    $('spinner').hidden = true;
     try {
-      await NativePlayer.play({
+      await NativePlayer.loadChannel({
         url: ch.url,
         title: ch.name,
         headers: ch.headers || {},
         drmType: (ch.drm && ch.drm.type) || '',
         drmKey: (ch.drm && ch.drm.key) || ''
       });
-      return;
+      syncRect(true);
     } catch (err) {
-      // plugin non disponibile: ripiega sul player web
-      nativeOK = false;
-      document.body.classList.remove('native');
-      $('spinner').hidden = false;
-      $('status').textContent = '⚠ Player nativo non disponibile: ' + ((err && err.message) || err);
-      $('status').style.color = '#ff8aa5';
+      $('spinner').hidden = true;
+      showError('Player nativo non disponibile.', String((err && err.message) || err));
     }
+  } else {
+    player.load(ch);
   }
-  buildQualityMenu([]);
-  player.load(ch);
   if (document.body.classList.contains('full')) document.body.classList.remove('list-open');
   pokeControls();
 }
@@ -304,6 +324,7 @@ function updateProgress() {
 setInterval(updateProgress, 500);
 
 $('btnLive').addEventListener('click', () => {
+  if (nativeOK) { NativePlayer.seekLive(); return; }
   const e = player.liveEdge();
   if (e !== null) video.currentTime = e - 0.5;
   video.play().catch(() => {});
@@ -332,7 +353,8 @@ function buildQualityMenu(list) {
     b.className = 'opt' + (idx === -1 ? ' on' : '');
     b.textContent = label;
     b.addEventListener('click', () => {
-      player.setQuality(idx);
+      if (nativeOK) NativePlayer.setQuality({ index: idx });
+      else player.setQuality(idx);
       box.querySelectorAll('.opt').forEach((n) => n.classList.remove('on'));
       b.classList.add('on');
     });
@@ -372,6 +394,8 @@ async function setFull(on) {
     else { await StatusBar.show(); await ScreenOrientation.unlock(); }
   } catch { /* browser desktop: plugin assenti */ }
   pokeControls();
+  syncRect(true);
+  setTimeout(() => syncRect(true), 350); // dopo il cambio di orientamento / barre di sistema
 }
 $('btnFull').addEventListener('click', () => setFull(!document.body.classList.contains('full')));
 $('btnList').addEventListener('click', () => {

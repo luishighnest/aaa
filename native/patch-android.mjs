@@ -11,13 +11,14 @@ if (!fs.existsSync('android')) {
   process.exit(1);
 }
 
-// 1) file Java
+// 1) file Java (MainActivity + plugin). Il vecchio NativePlayerActivity non serve più.
 const pkgDir = path.join('android', 'app', 'src', 'main', 'java', ...appId.split('.'));
 fs.mkdirSync(pkgDir, { recursive: true });
-for (const f of ['MainActivity.java', 'NativePlayerPlugin.java', 'NativePlayerActivity.java']) {
+for (const f of ['MainActivity.java', 'NativePlayerPlugin.java']) {
   const src = fs.readFileSync(path.join('native', f), 'utf8').replace(/__APP_ID__/g, appId);
   fs.writeFileSync(path.join(pkgDir, f), src);
 }
+fs.rmSync(path.join(pkgDir, 'NativePlayerActivity.java'), { force: true });
 
 // 2) dipendenze media3
 const gradlePath = path.join('android', 'app', 'build.gradle');
@@ -31,23 +32,13 @@ if (!gradle.includes('androidx.media3')) {
   fs.writeFileSync(gradlePath, gradle);
 }
 
-// 3) manifest: activity del player + traffico http
+// 3) manifest: niente più activity separata; traffico http consentito
 const manPath = path.join('android', 'app', 'src', 'main', 'AndroidManifest.xml');
 let man = fs.readFileSync(manPath, 'utf8');
-if (!man.includes('NativePlayerActivity')) {
-  man = man.replace(
-    '</application>',
-    `    <activity
-            android:name=".NativePlayerActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
-            android:theme="@style/Theme.AppCompat.NoActionBar" />
-    </application>`
-  );
-}
+man = man.replace(/\s*<activity\s+android:name="\.NativePlayerActivity"[\s\S]*?\/>/, '');
 if (!man.includes('usesCleartextTraffic')) {
   man = man.replace('<application', '<application android:usesCleartextTraffic="true"');
 }
 fs.writeFileSync(manPath, man);
 
-console.log('Player nativo aggiunto a', appId);
+console.log('Player nativo (ExoPlayer dietro la WebView) aggiunto a', appId);

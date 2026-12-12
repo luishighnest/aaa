@@ -66,7 +66,7 @@ jobs:
         run: |
           cd android/app/build/outputs/apk/debug
           mkdir -p chk && cd chk && unzip -qo ../app-debug.apk 'classes*.dex'
-          if grep -l "NativePlayerActivity" classes*.dex >/dev/null && grep -l "androidx/media3/exoplayer/ExoPlayer" classes*.dex >/dev/null; then
+          if grep -l "NativePlayerPlugin" classes*.dex >/dev/null && grep -l "androidx/media3/exoplayer/ExoPlayer" classes*.dex >/dev/null; then
             echo "OK: player nativo presente nell'APK"
           else
             echo "ERRORE: player nativo ASSENTE nell'APK"; exit 1

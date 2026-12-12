@@ -29,15 +29,51 @@ jobs:
       - name: Aggiungi piattaforma Android
         run: npx cap add android
 
+      - name: Aggiungi player nativo (ExoPlayer)
+        run: node native/patch-android.mjs
+
       - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: Compila APK
+      - name: Specchio Maven (evita i blocchi 429 di Maven Central)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'EOF'
+          allprojects {
+            buildscript {
+              repositories {
+                maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+              }
+            }
+            repositories {
+              maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+            }
+          }
+          EOF
+
+      - name: Compila APK (con nuovi tentativi)
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: |
+          chmod +x gradlew
+          for i in 1 2 3 4; do
+            if ./gradlew assembleDebug --stacktrace; then exit 0; fi
+            echo "Tentativo $i fallito, riprovo tra 60 secondi..."
+            sleep 60
+          done
+          exit 1
+
+      - name: Verifica che ExoPlayer sia dentro l'APK
+        run: |
+          cd android/app/build/outputs/apk/debug
+          mkdir -p chk && cd chk && unzip -qo ../app-debug.apk 'classes*.dex'
+          if grep -l "NativePlayerActivity" classes*.dex >/dev/null && grep -l "androidx/media3/exoplayer/ExoPlayer" classes*.dex >/dev/null; then
+            echo "OK: player nativo presente nell'APK"
+          else
+            echo "ERRORE: player nativo ASSENTE nell'APK"; exit 1
+          fi
 
       - name: Pubblica APK
         uses: actions/upload-artifact@v4
         with:
-          name: StamPlayer-IPTV-apk
+          name: StamPlayer-IPTV-apk-run${{ github.run_number }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
